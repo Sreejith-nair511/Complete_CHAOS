@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Self-Healing System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      min-height: 100vh;
+      font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      background:
+        radial-gradient(900px 500px at -8% -15%, rgba(56, 189, 248, 0.25), transparent 55%),
+        radial-gradient(800px 450px at 105% 0%, rgba(168, 85, 247, 0.2), transparent 50%),
+        linear-gradient(180deg, #060b16 0%, #05070f 100%);
+    }
+    .glass {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 12px 24px rgba(0, 0, 0, 0.2);
+    }
+    .status-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      transition: background-color .35s ease, box-shadow .35s ease;
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse {
+      0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55); }
+      70% { transform: scale(1.04); box-shadow: 0 0 0 12px rgba(74, 222, 128, 0.0); }
+      100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.0); }
+    }
+    .status-healthy { color: #4ade80; }
+    .status-failure { color: #f87171; }
+    .scrollbar {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
+    }
+    .scrollbar::-webkit-scrollbar { width: 8px; }
+    .scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="text-slate-100 antialiased">
+  <main class="max-w-7xl mx-auto px-4 py-8 md:px-6 lg:px-8">
+    <header class="mb-6 md:mb-8">
+      <div class="glass rounded-2xl px-5 py-4 md:px-7 md:py-5">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p class="text-xs uppercase tracking-[0.24em] text-sky-300/90">Self-Healing Edge System</p>
+            <h1 class="text-3xl md:text-4xl font-bold tracking-tight mt-1">Production Monitoring Console</h1>
+            <p class="text-slate-300 mt-2">Real-time heartbeat analytics, fault detection, and automatic recovery orchestration.</p>
+          </div>
+          <div class="text-right">
+            <p class="text-xs uppercase tracking-widest text-slate-400">Last Refresh</p>
+            <p id="lastUpdate" class="text-lg font-semibold text-cyan-300 mt-1">--</p>
+            <p id="connectionStatus" class="text-xs text-emerald-300 mt-1">CONNECTED</p>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="grid gap-4 md:grid-cols-3 mb-6">
+      <article class="glass rounded-2xl p-6 md:col-span-2">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <h2 class="text-sm uppercase tracking-widest text-slate-300">System Status</h2>
+          <div class="flex items-center gap-2 text-sm text-slate-300">
+            <span id="statusDot" class="status-dot bg-green-400"></span>
+            <span id="statusHint">System normal</span>
+          </div>
+        </div>
+        <p id="statusLabel" class="text-4xl md:text-5xl font-black status-healthy transition-colors duration-300">HEALTHY</p>
+        <div class="mt-4 h-2 rounded-full bg-slate-700/45 overflow-hidden">
+          <div id="anomalyBar" class="h-full w-0 bg-emerald-400 transition-all duration-500"></div>
+        </div>
+        <p class="text-xs text-slate-400 mt-2">Anomaly risk trend based on heartbeat delay threshold.</p>
+      </article>
+
+      <article class="glass rounded-2xl p-6">
+        <h2 class="text-sm uppercase tracking-widest text-slate-300 mb-3">Quick Actions</h2>
+        <div class="space-y-2.5">
+          <button id="injectBtn" class="w-full rounded-lg bg-red-500/90 hover:bg-red-500 disabled:opacity-60 transition-colors py-2.5 font-semibold">
+            Inject Failure
+          </button>
+          <button id="recoverBtn" class="w-full rounded-lg bg-emerald-500/90 hover:bg-emerald-500 disabled:opacity-60 transition-colors py-2.5 font-semibold">
+            Manual Recover
+          </button>
+        </div>
+        <p id="controlMsg" class="text-sm text-slate-300 mt-4 min-h-5"></p>
+      </article>
+    </section>
+
+    <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-6">
+      <article class="glass rounded-xl p-4">
+        <p class="text-slate-400 text-xs uppercase tracking-widest">Heartbeat Age</p>
+        <p id="heartbeatAge" class="text-2xl font-bold mt-1">--</p>
+      </article>
+      <article class="glass rounded-xl p-4">
+        <p class="text-slate-400 text-xs uppercase tracking-widest">Anomaly Score</p>
+        <p id="anomalyScore" class="text-2xl font-bold mt-1">0.00</p>
+      </article>
+      <article class="glass rounded-xl p-4">
+        <p class="text-slate-400 text-xs uppercase tracking-widest">Recovery Count</p>
+        <p id="recoveryCount" class="text-2xl font-bold mt-1">0</p>
+      </article>
+      <article class="glass rounded-xl p-4">
+        <p class="text-slate-400 text-xs uppercase tracking-widest">Failure Count</p>
+        <p id="failureCount" class="text-2xl font-bold mt-1">0</p>
+      </article>
+    </section>
+
+    <section class="grid gap-4 lg:grid-cols-3">
+      <article class="glass rounded-2xl p-5 lg:col-span-2">
+        <div class="flex items-center justify-between gap-4 mb-3">
+          <h2 class="text-lg font-semibold">Heartbeat Age Trend</h2>
+          <span class="text-xs text-slate-400">Auto-updates every 1s</span>
+        </div>
+        <canvas id="heartbeatChart" height="120"></canvas>
+      </article>
+
+      <article class="glass rounded-2xl p-5">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h2 class="text-lg font-semibold">Event Stream</h2>
+          <span id="eventCount" class="text-xs text-slate-400">0 events</span>
+        </div>
+        <div id="eventsList" class="space-y-2 max-h-[22rem] overflow-y-auto pr-2 text-sm scrollbar"></div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const statusLabel = document.getElementById("statusLabel");
+    const statusDot = document.getElementById("statusDot");
+    const statusHint = document.getElementById("statusHint");
+    const connectionStatus = document.getElementById("connectionStatus");
+    const lastUpdate = document.getElementById("lastUpdate");
+    const heartbeatAgeEl = document.getElementById("heartbeatAge");
+    const recoveryCountEl = document.getElementById("recoveryCount");
+    const failureCountEl = document.getElementById("failureCount");
+    const anomalyScoreEl = document.getElementById("anomalyScore");
+    const anomalyBar = document.getElementById("anomalyBar");
+    const eventsList = document.getElementById("eventsList");
+    const eventCount = document.getElementById("eventCount");
+    const controlMsg = document.getElementById("controlMsg");
+    const injectBtn = document.getElementById("injectBtn");
+    const recoverBtn = document.getElementById("recoverBtn");
+
+    const labels = [];
+    const values = [];
+    const MAX_POINTS = 50;
+    let pollingLocked = false;
+
+    const hbChart = new Chart(document.getElementById("heartbeatChart"), {
+      type: "line",
+      data: {
+        labels,
+        datasets: [{
+          label: "Heartbeat Age (s)",
+          data: values,
+          borderColor: "#22d3ee",
+          backgroundColor: "rgba(34, 211, 238, 0.12)",
+          borderWidth: 2,
+          fill: true,
+          tension: 0.28,
+          pointRadius: 0
+        }]
+      },
+      options: {
+        animation: false,
+        responsive: true,
+        maintainAspectRatio: true,
+        plugins: {
+          legend: { labels: { color: "#e2e8f0", boxWidth: 12 } }
+        },
+        scales: {
+          x: { ticks: { color: "#94a3b8", maxRotation: 0, autoSkip: true }, grid: { color: "rgba(148,163,184,0.10)" } },
+          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.10)" } }
+        }
+      }
+    });
+
+    function formatTime(tsSeconds) {
+      if (!tsSeconds) return "--";
+      return new Date(tsSeconds * 1000).toLocaleTimeString();
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function setConnection(ok) {
+      connectionStatus.textContent = ok ? "CONNECTED" : "DISCONNECTED";
+      connectionStatus.className = ok ? "text-xs text-emerald-300 mt-1" : "text-xs text-red-300 mt-1";
+    }
+
+    function setStatus(status) {
+      const healthy = status === "HEALTHY";
+      statusLabel.textContent = healthy ? "HEALTHY" : "FAILURE";
+      statusLabel.className = healthy
+        ? "text-4xl md:text-5xl font-black status-healthy transition-colors duration-300"
+        : "text-4xl md:text-5xl font-black status-failure transition-colors duration-300";
+
+      statusDot.classList.toggle("bg-green-400", healthy);
+      statusDot.classList.toggle("bg-red-400", !healthy);
+      statusDot.style.boxShadow = healthy
+        ? "0 0 0 0 rgba(74, 222, 128, 0.55)"
+        : "0 0 0 0 rgba(248, 113, 113, 0.65)";
+      statusHint.textContent = healthy ? "System normal" : "Failure detected";
+    }
+
+    function setAnomalyVisual(score) {
+      const pct = clamp(Number(score || 0) * 100, 0, 100);
+      anomalyBar.style.width = `${pct}%`;
+      if (pct < 50) {
+        anomalyBar.className = "h-full bg-emerald-400 transition-all duration-500";
+      } else if (pct < 80) {
+        anomalyBar.className = "h-full bg-amber-400 transition-all duration-500";
+      } else {
+        anomalyBar.className = "h-full bg-red-400 transition-all duration-500";
+      }
+    }
+
+    function pushChartPoint(value) {
+      labels.push(new Date().toLocaleTimeString());
+      values.push(Number(value || 0));
+      if (labels.length > MAX_POINTS) {
+        labels.shift();
+        values.shift();
+      }
+      hbChart.update("none");
+    }
+
+    function eventBadgeColor(type) {
+      const colors = {
+        HEARTBEAT: "text-cyan-300",
+        FAILURE_DETECTED: "text-red-300",
+        FAILURE_INJECTED: "text-red-300",
+        RECOVERY: "text-emerald-300",
+        MANUAL_RECOVERY: "text-emerald-300"
+      };
+      return colors[type] || "text-violet-300";
+    }
+
+    function renderEvents(events) {
+      eventsList.innerHTML = "";
+      eventCount.textContent = `${events.length} events`;
+      if (!events.length) {
+        eventsList.innerHTML = "<p class='text-slate-400'>No events yet.</p>";
+        return;
+      }
+
+      for (const ev of events) {
+        const item = document.createElement("article");
+        item.className = "rounded-lg px-3 py-2 bg-white/5 border border-white/10";
+        const badgeColor = eventBadgeColor(ev.type);
+        item.innerHTML = `
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-xs font-semibold ${badgeColor}">${ev.type}</span>
+            <span class="text-xs text-slate-400">${formatTime(ev.ts)}</span>
+          </div>
+          <p class="text-sm text-slate-200 mt-1 leading-relaxed">${ev.message}</p>
+        `;
+        eventsList.appendChild(item);
+      }
+    }
+
+    async function requestJson(path, options = {}) {
+      const response = await fetch(path, options);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      return response.json();
+    }
+
+    function setActionButtons(disabled) {
+      injectBtn.disabled = disabled;
+      recoverBtn.disabled = disabled;
+    }
+
+    async function refreshDashboard() {
+      if (pollingLocked) return;
+      pollingLocked = true;
+      try {
+        const [statusData, eventsData] = await Promise.all([
+          requestJson("/api/status"),
+          requestJson("/api/events?limit=24")
+        ]);
+
+        setConnection(true);
+        setStatus(statusData.status);
+
+        const heartbeatAge = statusData.heartbeat_age_s;
+        const anomaly = Number(statusData.anomaly_score || 0);
+
+        heartbeatAgeEl.textContent = heartbeatAge === null ? "--" : `${heartbeatAge.toFixed(2)} s`;
+        anomalyScoreEl.textContent = anomaly.toFixed(2);
+        recoveryCountEl.textContent = String(statusData.recovery_count);
+        failureCountEl.textContent = String(statusData.failure_count);
+        lastUpdate.textContent = formatTime(statusData.now_ts);
+        setAnomalyVisual(anomaly);
+        pushChartPoint(heartbeatAge || 0);
+        renderEvents(eventsData.events || []);
+      } catch (error) {
+        setConnection(false);
+        controlMsg.textContent = `Update error: ${error.message}`;
+      } finally {
+        pollingLocked = false;
+      }
+    }
+
+    async function executeAction(path, successMessage) {
+      setActionButtons(true);
+      controlMsg.textContent = "";
+      try {
+        await requestJson(path, { method: "POST" });
+        controlMsg.textContent = successMessage;
+        await refreshDashboard();
+      } catch (error) {
+        controlMsg.textContent = `Action failed: ${error.message}`;
+      } finally {
+        setActionButtons(false);
+      }
+    }
+
+    injectBtn.addEventListener("click", () => executeAction("/api/inject-failure", "Failure injection requested."));
+    recoverBtn.addEventListener("click", () => executeAction("/api/recover", "Manual recovery requested."));
+
+    refreshDashboard();
+    setInterval(refreshDashboard, 1000);
+  </script>
+</body>
+</html>

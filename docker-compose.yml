@@ -1,0 +1,96 @@
+services:
+  # --- PS1 core: backend + Prometheus + Grafana (observability stack) ---
+  ps1-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ps1-backend
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: ps1-prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    depends_on:
+      - ps1-backend
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: ps1-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  # --- Legacy distributed demo services (optional) ---
+  worker-service:
+    container_name: worker-service
+    build:
+      context: ./services/worker-service
+    ports:
+      - "8002:8002"
+    restart: unless-stopped
+
+  api-service:
+    container_name: api-service
+    build:
+      context: ./services/api-service
+    environment:
+      - WORKER_URL=http://worker-service:8002
+    depends_on:
+      - worker-service
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
+
+  monitor-service:
+    container_name: monitor-service
+    build:
+      context: ./services/monitor-service
+    environment:
+      - API_SERVICE_URL=http://api-service:8001
+      - TARGET_RECOVERY_SERVICE=api-service
+      - HEARTBEAT_THRESHOLD_S=5
+      - HEARTBEAT_TIMEOUT_S=5
+      - RECOVERY_COOLDOWN_S=3
+    depends_on:
+      - api-service
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "8003:8003"
+    restart: unless-stopped
+
+  gateway:
+    container_name: gateway
+    image: python:3.11-slim
+    working_dir: /app
+    command: sh -c "pip install --no-cache-dir -r gateway/requirements.txt && python gateway/app.py"
+    environment:
+      - MONITOR_URL=http://monitor-service:8003
+      - API_URL=http://api-service:8001
+      - DASHBOARD_FILE=/app/dashboard/index.html
+    volumes:
+      - ./:/app
+    depends_on:
+      - monitor-service
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
